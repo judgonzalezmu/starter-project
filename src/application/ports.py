@@ -4,7 +4,12 @@ from __future__ import annotations
 
 from typing import Protocol, runtime_checkable
 
-from src.domain.models import Incident
+from src.domain.models import (
+    DuplicateDetectionResult,
+    Incident,
+    IncidentStatus,
+    SimilarIncidentMatch,
+)
 
 
 class PersistenceUnavailableError(Exception):
@@ -29,3 +34,42 @@ class IncidentRepositoryPort(Protocol):
 
     def check_health(self) -> bool:
         """Informa si el almacén responde."""
+
+
+@runtime_checkable
+class IncidentSemanticSearchPort(Protocol):
+    """Indexación y consulta de similitud; el adaptador oculta embeddings/pgvector."""
+
+    def index_incident(
+        self,
+        incident_id: str,
+        title: str,
+        raw_text: str,
+        component: str,
+        status: IncidentStatus,
+    ) -> None:
+        """Indexa o actualiza el documento semántico de un incidente."""
+
+    def search_similar(
+        self,
+        query_text: str,
+        limit: int = 5,
+        only_open: bool = True,
+        exclude_incident_id: str | None = None,
+        min_similarity: float = 0.45,
+    ) -> list[SimilarIncidentMatch]:
+        """Devuelve candidatos similares ordenados por score descendente."""
+
+
+@runtime_checkable
+class DuplicateDetectorPort(Protocol):
+    """Detección de duplicados abiertos; el adaptador oculta la estrategia concreta."""
+
+    def detect_open_duplicates(
+        self,
+        incident_id: str,
+        title: str,
+        raw_text: str,
+        duplicate_group_key: str,
+    ) -> DuplicateDetectionResult:
+        """Evalúa duplicados abiertos para el incidente dado."""

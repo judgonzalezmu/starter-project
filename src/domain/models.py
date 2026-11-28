@@ -59,3 +59,26 @@ class TriageResult:
     recommended_team: TeamName
     duplicate_group_key: str
     consistency_ratio: float = 1.0
+
+
+@dataclass(frozen=True)
+class SimilarIncidentMatch:
+    """Candidato similar expuesto por el puerto de búsqueda semántica."""
+
+    incident_id: str
+    title: str
+    component: str
+    status: IncidentStatus
+    similarity_score: float
+    snippet: str
+
+
+@dataclass(frozen=True)
+class DuplicateDetectionResult:
+    """Resultado estructurado de detección de duplicados abiertos."""
+
+    is_duplicate: bool
+    duplicate_of: list[str]
+    strategy: str
+    rationale: str
+    candidate_ids: list[str]
