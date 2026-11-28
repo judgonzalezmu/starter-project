@@ -12,4 +12,9 @@ sqlite3 = { msg = "La aplicación no accede a SQLite." }
 psycopg = { msg = "La aplicación no accede a PostgreSQL." }
 sqlalchemy = { msg = "La aplicación no depende de un ORM." }
 httpx = { msg = "La aplicación no depende de clientes HTTP." }
+mcp = { msg = "La aplicación no depende de MCP." }
+langgraph = { msg = "La aplicación no depende de LangGraph." }
+langchain_core = { msg = "La aplicación no depende de LangChain." }
+langchain_google_genai = { msg = "La aplicación no depende de LangChain Google GenAI." }
+pgvector = { msg = "La aplicación no depende de pgvector." }
 "src.adapters" = { msg = "La aplicación no importa adaptadores." }

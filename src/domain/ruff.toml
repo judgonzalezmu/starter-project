@@ -12,5 +12,10 @@ sqlite3 = { msg = "El dominio no accede a SQLite." }
 psycopg = { msg = "El dominio no accede a PostgreSQL." }
 sqlalchemy = { msg = "El dominio no depende de un ORM." }
 httpx = { msg = "El dominio no depende de clientes HTTP." }
+mcp = { msg = "El dominio no depende de MCP." }
+langgraph = { msg = "El dominio no depende de LangGraph." }
+langchain_core = { msg = "El dominio no depende de LangChain." }
+langchain_google_genai = { msg = "El dominio no depende de LangChain Google GenAI." }
+pgvector = { msg = "El dominio no depende de pgvector." }
 "src.application" = { msg = "El dominio no importa la capa de aplicación." }
 "src.adapters" = { msg = "El dominio no importa adaptadores." }

@@ -7,6 +7,7 @@ import os
 from src.adapters.outbound.postgres_repository import PostgresIncidentRepository
 from src.adapters.outbound.sqlite_repository import SQLiteIncidentRepository
 from src.application.ports import IncidentRepositoryPort
+from src.application.services import IncidentService
 
 _SQLITE_PREFIX = "sqlite:///"
 _POSTGRES_PREFIX = "postgresql://"
@@ -40,6 +41,15 @@ def create_incident_repository(database_url: str | None = None) -> IncidentRepos
         return SQLiteIncidentRepository(sqlite_path)
 
     raise ValueError(_UNSUPPORTED_MSG)
+
+
+def create_incident_service(database_url: str | None = None) -> IncidentService:
+    """Construye un `IncidentService` con el repositorio seleccionado por URL.
+
+    Delega en `create_incident_repository` para respetar `DATABASE_URL` y los
+    esquemas admitidos (`sqlite:///`, `postgresql://`).
+    """
+    return IncidentService(create_incident_repository(database_url))
 
 
 def _resolve_url(database_url: str | None) -> str:
