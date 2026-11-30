@@ -13,7 +13,7 @@ from src.adapters.inbound.api.schemas import (
     TriageRequest,
     TriageResponse,
 )
-from src.adapters.outbound.factory import create_incident_repository
+from src.adapters.outbound.factory import create_incident_service
 from src.application.ports import PersistenceUnavailableError
 from src.application.services import (
     IncidentAlreadyExistsError,
@@ -28,8 +28,8 @@ _PERSISTENCE_UNAVAILABLE_DETAIL = "El almacén de datos no está disponible."
 
 
 def create_app() -> FastAPI:
-    """Factory de la API HTTP. El repositorio se crea una vez por proceso."""
-    service = IncidentService(create_incident_repository())
+    """Factory de la API HTTP. El servicio se crea una vez por proceso."""
+    service = create_incident_service()
     app = FastAPI(title="IncidentOps", version="0.1.0")
 
     @app.get("/health")

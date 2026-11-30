@@ -4,9 +4,18 @@ from __future__ import annotations
 
 import os
 
+from src.adapters.outbound.langgraph_duplicate_detector import (
+    HeuristicDuplicateDetector,
+    LangGraphDuplicateDetector,
+)
+from src.adapters.outbound.pgvector_semantic_store import PgVectorIncidentSemanticStore
 from src.adapters.outbound.postgres_repository import PostgresIncidentRepository
 from src.adapters.outbound.sqlite_repository import SQLiteIncidentRepository
-from src.application.ports import IncidentRepositoryPort
+from src.application.ports import (
+    DuplicateDetectorPort,
+    IncidentRepositoryPort,
+    IncidentSemanticSearchPort,
+)
 from src.application.services import IncidentService
 
 _SQLITE_PREFIX = "sqlite:///"
@@ -44,12 +53,32 @@ def create_incident_repository(database_url: str | None = None) -> IncidentRepos
 
 
 def create_incident_service(database_url: str | None = None) -> IncidentService:
-    """Construye un `IncidentService` con el repositorio seleccionado por URL.
+    """Construye un `IncidentService` con repo, store semántico y detector.
 
     Delega en `create_incident_repository` para respetar `DATABASE_URL` y los
     esquemas admitidos (`sqlite:///`, `postgresql://`).
+
+    Con PostgreSQL y ``GEMINI_API_KEY`` cablea pgvector + LangGraph; en SQLite
+    o sin clave usa solo ``HeuristicDuplicateDetector`` (sin store semántico).
     """
-    return IncidentService(create_incident_repository(database_url))
+    resolved = _resolve_url(database_url).strip()
+    repo = create_incident_repository(database_url)
+    has_gemini = bool((os.environ.get("GEMINI_API_KEY") or "").strip())
+    is_postgres = resolved.lower().startswith(_POSTGRES_PREFIX)
+
+    semantic_store: IncidentSemanticSearchPort | None = None
+    detector: DuplicateDetectorPort
+    if is_postgres and has_gemini:
+        semantic_store = PgVectorIncidentSemanticStore(resolved)
+        detector = LangGraphDuplicateDetector(semantic_store, repo)
+    else:
+        detector = HeuristicDuplicateDetector(repo)
+
+    return IncidentService(
+        repo,
+        semantic_store=semantic_store,
+        duplicate_detector=detector,
+    )
 
 
 def _resolve_url(database_url: str | None) -> str:

@@ -22,8 +22,9 @@ from src.application.services import (
 mcp = MCPServer(
     name="IncidentOps",
     instructions=(
-        "Herramientas de triaje, alta, resumen de activos, auditoría SLA y salud "
-        "operativa. Todas delegan en IncidentService; no reimplementan dominio."
+        "Herramientas de triaje, alta, resumen de activos, auditoría SLA, "
+        "búsqueda semántica de similares y salud operativa. Todas delegan en "
+        "IncidentService; no reimplementan dominio."
     ),
 )
 _service: IncidentService = create_incident_service()
@@ -195,6 +196,61 @@ def evaluate_incident_sla(
     parsed = parse_reference_time(reference_time)
     evaluation = _service.evaluate_incident_sla(incident_id, parsed)
     return SLAEvaluationResponse.model_validate(evaluation).model_dump()
+
+
+@mcp.tool()
+def search_similar_incidents(
+    query: str,
+    limit: int = 5,
+    only_open: bool = True,
+) -> list[dict]:
+    """Busca incidentes similares por similitud coseno en el almacén vectorial.
+
+    Funcionamiento y efectos:
+        Opera sobre el índice semántico (embeddings + pgvector) cuando el
+        runtime lo tiene configurado. Calcula similitud coseno entre el texto
+        de consulta y los documentos indexados, y devuelve los mejores
+        candidatos ordenados por ``similarity_score`` descendente. Es solo
+        lectura: no crea ni modifica incidentes. Úsala para correlacionar
+        reportes nuevos con fallas abiertas (o históricas) antes o después
+        del alta.
+
+    Args:
+        query: Texto libre a comparar (p. ej. título + descripción del
+            reporte). Obligatorio; no puede quedar vacío tras eliminar
+            espacios.
+        limit: Número máximo de resultados a devolver. Debe ser un entero
+            mayor que 0. Por defecto ``5``.
+        only_open: Si es ``True`` (default), restringe a estados abiertos
+            (``OPEN``, ``IN_PROGRESS``, ``ESCALATION_REQUIRED``). Si es
+            ``False``, incluye también incidentes resueltos indexados.
+
+    Returns:
+        Lista de diccionarios; cada elemento incluye:
+
+        - ``incident_id``: identificador del candidato.
+        - ``title``: título del incidente indexado.
+        - ``component``: componente asociado.
+        - ``status``: estado persistido del incidente.
+        - ``similarity_score``: similitud coseno en ``[0, 1]`` (mayor =
+          más parecido).
+        - ``snippet``: extracto corto del ``raw_text`` indexado.
+
+    Errors / Raises:
+        ValidationError: si ``query`` queda vacío tras ``.strip()``, si
+            ``limit <= 0``, o si el almacén vectorial no está configurado
+            (p. ej. runtime SQLite o sin ``GEMINI_API_KEY``).
+        PersistenceUnavailableError: si el store vectorial está configurado
+            pero no responde (red, cuota de embeddings, PostgreSQL/pgvector).
+        ValueError: ``DATABASE_URL`` vacía o con esquema no soportado al
+            construir el servicio.
+    """
+    matches = _service.search_similar_incidents(
+        query,
+        limit=limit,
+        only_open=only_open,
+    )
+    return [asdict(match) for match in matches]
 
 
 @mcp.tool()

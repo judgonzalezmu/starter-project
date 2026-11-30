@@ -3,14 +3,20 @@
 from __future__ import annotations
 
 import secrets
+import sys
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
 
-from src.application.ports import IncidentRepositoryPort
+from src.application.ports import (
+    DuplicateDetectorPort,
+    IncidentRepositoryPort,
+    IncidentSemanticSearchPort,
+)
 from src.domain.models import (
     Incident,
     IncidentStatus,
+    SimilarIncidentMatch,
     SLAEvaluation,
     SeverityLevel,
     TeamName,
@@ -130,8 +136,15 @@ def _generate_incident_id() -> str:
 class IncidentService:
     """Orquesta casos de uso de incidentes sin acoplarse a REST ni CLI."""
 
-    def __init__(self, repository: IncidentRepositoryPort) -> None:
+    def __init__(
+        self,
+        repository: IncidentRepositoryPort,
+        semantic_store: IncidentSemanticSearchPort | None = None,
+        duplicate_detector: DuplicateDetectorPort | None = None,
+    ) -> None:
         self._repository = repository
+        self._semantic_store = semantic_store
+        self._duplicate_detector = duplicate_detector
 
     def check_operational_health(self) -> OperationalHealth:
         """Comprueba conectividad real del almacén (`SELECT 1` en el adaptador)."""
@@ -201,12 +214,25 @@ class IncidentService:
                 )
 
         triage = classify_incident_report(new_id, cleaned_text)
-        open_duplicates = self._repository.find_open_duplicates(triage.duplicate_group_key)
-        duplicate_ids = tuple(
-            item.incident_id
-            for item in open_duplicates
-            if item.incident_id != new_id
-        )
+        if self._duplicate_detector is not None:
+            detection = self._duplicate_detector.detect_open_duplicates(
+                incident_id=new_id,
+                title=cleaned_title,
+                raw_text=cleaned_text,
+                duplicate_group_key=triage.duplicate_group_key,
+            )
+            duplicate_ids = tuple(detection.duplicate_of)
+            is_duplicate = detection.is_duplicate
+        else:
+            open_duplicates = self._repository.find_open_duplicates(
+                triage.duplicate_group_key
+            )
+            duplicate_ids = tuple(
+                item.incident_id
+                for item in open_duplicates
+                if item.incident_id != new_id
+            )
+            is_duplicate = bool(duplicate_ids)
 
         incident = Incident(
             incident_id=new_id,
@@ -222,6 +248,22 @@ class IncidentService:
         )
         self._repository.save_incident(incident)
 
+        if self._semantic_store is not None:
+            try:
+                self._semantic_store.index_incident(
+                    incident_id=incident.incident_id,
+                    title=incident.title,
+                    raw_text=incident.raw_text,
+                    component=incident.component,
+                    status=incident.status,
+                )
+            except Exception as exc:
+                print(
+                    f"Aviso: no se pudo indexar el incidente {incident.incident_id} "
+                    f"en el almacén semántico: {exc}",
+                    file=sys.stderr,
+                )
+
         return CreationResult(
             incident_id=incident.incident_id,
             title=incident.title,
@@ -235,8 +277,34 @@ class IncidentService:
             recommended_team=triage.recommended_team,
             duplicate_group_key=triage.duplicate_group_key,
             consistency_ratio=triage.consistency_ratio,
-            is_duplicate=bool(duplicate_ids),
+            is_duplicate=is_duplicate,
             duplicate_of=duplicate_ids,
+        )
+
+    def search_similar_incidents(
+        self,
+        query: str,
+        limit: int = 5,
+        only_open: bool = True,
+    ) -> list[SimilarIncidentMatch]:
+        """Busca incidentes similares por similitud semántica (coseno).
+
+        Raises:
+            ValidationError: query vacía, ``limit <= 0`` o store no configurado.
+        """
+        cleaned_query = query.strip()
+        if not cleaned_query:
+            raise ValidationError("query es obligatoria y no puede estar vacía.")
+        if limit <= 0:
+            raise ValidationError("limit debe ser un entero mayor que 0.")
+        if self._semantic_store is None:
+            raise ValidationError(
+                "El almacén vectorial no está configurado o no está disponible."
+            )
+        return self._semantic_store.search_similar(
+            cleaned_query,
+            limit=limit,
+            only_open=only_open,
         )
 
     def evaluate_incident_sla(

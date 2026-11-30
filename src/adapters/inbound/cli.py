@@ -14,7 +14,7 @@ from src.adapters.inbound.api.schemas import (
     IncidentCreatedResponse,
     SLAEvaluationResponse,
 )
-from src.adapters.outbound.factory import create_incident_repository
+from src.adapters.outbound.factory import create_incident_service
 from src.application.ports import PersistenceUnavailableError
 from src.application.services import (
     IncidentAlreadyExistsError,
@@ -55,7 +55,7 @@ def triage(
 def health() -> None:
     """Comprueba la conectividad del almacén e imprime el JSON operativo."""
     try:
-        service = IncidentService(create_incident_repository())
+        service = create_incident_service()
         result = service.check_operational_health()
     except ValueError as exc:
         typer.echo(str(exc), err=True)
@@ -91,7 +91,7 @@ def create(
         parsed_resolved = parse_optional_naive_datetime(
             resolved_at, field_name="resolved_at"
         )
-        service = IncidentService(create_incident_repository())
+        service = create_incident_service()
         result = service.create_incident(
             title,
             raw_text,
@@ -127,7 +127,7 @@ def sla(
     """Evalúa el SLA de un incidente persistido e imprime JSON por stdout."""
     try:
         parsed = parse_reference_time(reference_time)
-        service = IncidentService(create_incident_repository())
+        service = create_incident_service()
         evaluation = service.evaluate_incident_sla(incident_id, parsed)
     except ValueError as exc:
         typer.echo(str(exc), err=True)
@@ -158,7 +158,7 @@ def summary(
     """Imprime el resumen de incidentes activos en JSON por stdout."""
     try:
         parsed = parse_reference_time(reference_time)
-        service = IncidentService(create_incident_repository())
+        service = create_incident_service()
         result = service.get_active_incidents_summary(
             component_filter=component,
             reference_time=parsed,
