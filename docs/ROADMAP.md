@@ -28,6 +28,12 @@ Preparar el servicio para ejecución **reproducible en contenedores**, con **bas
 
 **Resultado:** el entorno de despliegue y la persistencia dejan de ser ad hoc; el servicio arranca de forma consistente y puede verificar que la infraestructura crítica responde antes de operar.
 
+## H005 — Triaje agéntico con respaldo determinista
+
+Sustituir las reglas literales de clasificación (severidad, componente, equipo y clave de correlación) por un **agente inteligente** que use historial de incidentes similares como referencia, preservando el motor determinista como **respaldo automático** en todos los canales (REST, CLI y MCP).
+
+**Resultado:** el triaje deja de depender solo de reglas fijas; el agente propone clasificación con contexto histórico y, si falla o no aplica, el motor determinista cubre el mismo contrato en REST, CLI y MCP.
+
 ---
 
 ### Notas de alcance
