@@ -15,9 +15,9 @@
 - Q: ¿Qué campos enriquecidos debe exponer el resultado de clasificación en web, terminal y asistente? → A: Se agregan `strategy` (string) y `similar_incident_ids` (lista de hasta 3 IDs de referencia recuperados; en dominio puede ser tupla, en JSON siempre lista). Los campos previos del resultado de triaje se conservan.
 - Q: ¿Cómo debe comportarse la compatibilidad con contratos y pruebas ya aceptadas (Semana 2 y práctica guiada Semana 3)? → A: Compatibilidad hacia atrás obligatoria: cualquier contrato previo debe seguir funcionando; las pruebas existentes no deben romperse (campos nuevos aditivos / defaults seguros).
 - Q: ¿Cómo se usa la recuperación de similares antes de clasificar? → A: Antes de clasificar, el camino agéntico consulta el historial registrado (abiertos y resueltos) como herramienta de contexto — sin playbooks — con tope 3 resultados y umbral mínimo de similitud 0.45; inspira componente, equipo sugerido y clave de agrupación. Si la búsqueda está vacía o falla, el agente continúa solo con el texto del reporte (no aborta).
-- Q: ¿Cuándo es obligatorio el respaldo determinista y qué `strategy` reporta? → A: Si falta la clave del proveedor de IA, el proveedor falla/timeout, o el resultado agéntico sale de los literales válidos de severidad/equipo, se invoca automáticamente el clasificador por reglas y se responde con `strategy="heuristic_fallback"`.
+- Q: ¿Cuándo es obligatorio el respaldo determinista y qué `strategy` reporta? → A: Si el proveedor falla/timeout o el resultado agéntico sale de los literales válidos de severidad/equipo, se invoca automáticamente el clasificador por reglas y se responde con `strategy="heuristic_fallback"`. Si falta la clave del proveedor, no se instancia el camino agéntico: se usa el clasificador por reglas de forma directa con `strategy="heuristic"` (misma disponibilidad; distinto literal del catálogo).
 - Q: ¿Cambia la validación de entradas vacías? → A: No: se mantiene rechazo de `incident_id` o `raw_text` vacíos/solo espacios (HTTP 422, CLI exit 1, error controlado en asistente/MCP).
-- Q: Cuando el clasificador por reglas responde sin haber pasado por el agente de IA, ¿qué valor de `strategy` debe verse? → A: Tres valores canónicos: `heuristic` (reglas directas / default de contrato), `langgraph_agent` (agente completa con éxito), `heuristic_fallback` (respaldo tras fallo o literales inválidos del agente).
+- Q: Cuando el clasificador por reglas responde sin haber pasado por el agente de IA, ¿qué valor de `strategy` debe verse? → A: Tres valores canónicos: `heuristic` (reglas directas / default de contrato, p. ej. sin clave de proveedor), `langgraph_agent` (agente completa con éxito), `heuristic_fallback` (respaldo tras fallo o literales inválidos del agente).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -55,16 +55,17 @@ Antes de decidir severidad, componente, equipo y agrupación, el sistema consult
 
 ### User Story 3 - Nunca dejar de responder si falla el servicio de IA (Priority: P1)
 
-Si el servicio de IA no está disponible (falta clave de proveedor, error/timeout, o resultado fuera de literales válidos de severidad/equipo), el operador aún recibe una clasificación válida por el motor determinista de respaldo, con `strategy="heuristic_fallback"`, tanto en triaje directo como al registrar.
+Si el camino agéntico no puede completar (error/timeout del proveedor, o resultado fuera de literales válidos de severidad/equipo), el operador aún recibe una clasificación válida por el motor determinista de respaldo, con `strategy="heuristic_fallback"`, tanto en triaje directo como al registrar. Si falta la clave del proveedor, el sistema no intenta el agente y clasifica por reglas directas con `strategy="heuristic"` — también sin dejar la operación sin respuesta.
 
 **Why this priority**: Disponibilidad operativa es requisito explícito del producto y de la gobernanza; un canal mudo ante fallo de IA es inaceptable.
 
-**Independent Test**: Forzar indisponibilidad del servicio de IA y clasificar/registrar un reporte válido; debe devolverse clasificación determinista canónica con `heuristic_fallback` sin bloquear la operación.
+**Independent Test**: Forzar fallo del proveedor o literales inválidos del agente y clasificar/registrar un reporte válido; debe devolverse clasificación determinista canónica con `heuristic_fallback` sin bloquear la operación. (Sin clave: mismas severidades/equipo por reglas directas con `heuristic`.)
 
 **Acceptance Scenarios**:
 
-1. **Given** el servicio de IA no puede completar la clasificación (sin clave, error/timeout, o literales inválidos), y un reporte válido de outage 502 de pasarela, **When** el operador hace triaje directo, **Then** recibe clasificación válida del respaldo determinista (P0, Backend-Core, agrupación del outage 502) con `strategy="heuristic_fallback"`, sin quedarse sin respuesta.
-2. **Given** la misma indisponibilidad de IA y un reporte válido, **When** el operador registra el incidente completo, **Then** el registro completa con clasificación determinista válida y `strategy="heuristic_fallback"`; la operación de negocio no falla solo por el fallo de IA.
+1. **Given** el camino agéntico no puede completar la clasificación (error/timeout, o literales inválidos) y un reporte válido de outage 502 de pasarela, **When** el operador hace triaje directo, **Then** recibe clasificación válida del respaldo determinista (P0, Backend-Core, agrupación del outage 502) con `strategy="heuristic_fallback"`, sin quedarse sin respuesta.
+2. **Given** la misma indisponibilidad runtime de IA y un reporte válido, **When** el operador registra el incidente completo, **Then** el registro completa con clasificación determinista válida y `strategy="heuristic_fallback"`; la operación de negocio no falla solo por el fallo de IA.
+3. **Given** no hay clave del proveedor de IA, **When** el operador clasifica o registra un reporte válido, **Then** obtiene clasificación determinista válida con `strategy="heuristic"` (reglas directas; no se exige `heuristic_fallback`).
 
 ---
 
@@ -87,7 +88,8 @@ El mismo reporte, con el mismo contexto de historial y de disponibilidad de IA, 
 
 - Texto del reporte vacío o solo espacios: se rechaza la operación (HTTP 422 / CLI exit 1 / error controlado en asistente); no se inventa una clasificación.
 - Búsqueda de similares vacía o fallida: el camino agéntico continúa con el texto; no aborta.
-- IA no disponible o resultado con severidad/equipo fuera de literales válidos: respaldo determinista automático con `strategy="heuristic_fallback"`.
+- Camino agéntico con error/timeout o resultado con severidad/equipo fuera de literales válidos: respaldo determinista automático con `strategy="heuristic_fallback"`.
+- Sin clave del proveedor: reglas directas con `strategy="heuristic"` (no se instancia el agente).
 - Palabras aisladas de urgencia («hoy», «urgente») sin impacto sistémico: no elevan a P0 por sí solas.
 - Exposición crítica entre organizaciones: siempre severidad crítica y equipo de seguridad.
 - Triaje directo no exige guardar el incidente; el registro completo sí lo persiste, ambos con la misma lógica de clasificación contextual + respaldo.
@@ -102,7 +104,7 @@ El mismo reporte, con el mismo contexto de historial y de disponibilidad de IA, 
 - **FR-002**: El sistema MUST inferir el problema real por impacto y contexto, incluso cuando el texto no usa las palabras clave literales de casos canónicos previos.
 - **FR-003**: Antes de fijar la clasificación preferente en el camino agéntico, el sistema MUST consultar incidentes pasados parecidos en el historial registrado (abiertos y resueltos), con tope de 3 resultados y similitud mínima 0.45, y usarlos como referencia de contexto (sin playbooks) para componente, equipo sugerido y clave de agrupación.
 - **FR-004**: Si la búsqueda de similares está vacía o falla, el camino agéntico MUST continuar clasificando con el texto del reporte; MUST NOT abortar solo por eso.
-- **FR-005**: Si falta la clave del proveedor de IA, el proveedor retorna error/timeout, o el resultado agéntico sale de los literales válidos de severidad o equipo, el sistema MUST invocar automáticamente el clasificador determinista por reglas y devolver `strategy="heuristic_fallback"` con clasificación válida; MUST NOT dejar la operación sin respuesta de negocio solo por ese fallo.
+- **FR-005**: Si el proveedor retorna error/timeout o el resultado agéntico sale de los literales válidos de severidad o equipo, el sistema MUST invocar automáticamente el clasificador determinista por reglas y devolver `strategy="heuristic_fallback"` con clasificación válida. Si falta la clave del proveedor, MUST clasificar por reglas de forma directa con `strategy="heuristic"` (sin instanciar el agente). En ambos casos MUST NOT dejar la operación sin respuesta de negocio.
 - **FR-006**: Para un outage de pasarela con HTTP 502 que impide cobros (canónico o parafraseado con historial similar), la clasificación MUST ser severidad P0, equipo Backend-Core y agrupación del outage 502 de pasarela.
 - **FR-007**: Un bloqueo de cuenta individual que menciona «hoy» MUST clasificarse como severidad P2 y equipo Security-IAM, y MUST NOT elevarse a P0 solo por esa palabra.
 - **FR-008**: Una exposición de datos entre organizaciones MUST clasificarse como severidad P0 y equipo Security-IAM.
@@ -117,7 +119,7 @@ El mismo reporte, con el mismo contexto de historial y de disponibilidad de IA, 
 - **Reporte entrante**: identificador lógico y texto libre del problema; puede usarse solo para clasificar o para registrar completo.
 - **Resultado de clasificación**: severidad (P0–P3), componente, justificación, equipo sugerido, clave de agrupación de duplicados, ratio de consistencia, `strategy` (`heuristic` | `langgraph_agent` | `heuristic_fallback`), `similar_incident_ids` (hasta 3).
 - **Incidente pasado similar**: precedente del historial (abierto o resuelto) usado como contexto de referencia cuando similitud ≥ 0.45.
-- **Respaldo determinista**: clasificación por reglas de impacto/alcance cuando la IA no responde o produce literales inválidos; reporta `strategy="heuristic_fallback"` (distinto de `heuristic` = reglas usadas de forma directa).
+- **Respaldo determinista**: clasificación por reglas de impacto/alcance cuando el camino agéntico ya intentado falla o produce literales inválidos; reporta `strategy="heuristic_fallback"` (distinto de `heuristic` = reglas usadas de forma directa, p. ej. sin clave de proveedor).
 
 ## Success Criteria *(mandatory)*
 
@@ -126,7 +128,7 @@ El mismo reporte, con el mismo contexto de historial y de disponibilidad de IA, 
 - **SC-001**: En el 100% de los casos de outage 502 parafraseado con historial similar y camino agéntico disponible, el operador obtiene P0, Backend-Core y la agrupación canónica del outage (triaje y registro).
 - **SC-002**: En el 100% de los casos de bloqueo individual con «hoy», la severidad es P2 y el equipo Security-IAM (nunca P0 solo por «hoy»).
 - **SC-003**: En el 100% de los casos de exposición entre organizaciones, la severidad es P0 y el equipo Security-IAM.
-- **SC-004**: En el 100% de las operaciones con IA no disponible o resultado inválido, el operador recibe clasificación válida con `strategy="heuristic_fallback"` en la misma interacción.
+- **SC-004**: En el 100% de las operaciones con error/timeout del proveedor o resultado agéntico inválido, el operador recibe clasificación válida con `strategy="heuristic_fallback"` en la misma interacción. Sin clave de proveedor, el 100% de las operaciones reciben clasificación válida con `strategy="heuristic"`.
 - **SC-005**: En el 100% de las comparaciones entre canales para el mismo reporte y contexto, coinciden severidad, equipo sugerido, clave de agrupación, `strategy` y `similar_incident_ids`.
 - **SC-006**: El 100% de las pruebas de aceptación del camino con IA de este hito se pueden ejecutar sin depender de un proveedor de IA en vivo.
 - **SC-007**: El 100% de las suites de aceptación previas de Semana 2 y práctica Semana 3 relevantes al triaje/registro siguen pasando tras añadir los campos enriquecidos.

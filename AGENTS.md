@@ -14,7 +14,7 @@ Backend Python de **IncidentOps** (gestión de incidentes, triaje y SLA) usado c
 | `src/application/services.py` | Casos de uso (`triage_incident`, `create_incident`, `evaluate_incident_sla`, `get_active_incidents_summary`, `check_operational_health`) |
 | `src/adapters/inbound/api/` | FastAPI: triage, `POST /api/v1/incidents`, `GET .../sla`, summary, `/health` (conectividad real) |
 | `src/adapters/inbound/cli.py` | Typer: `triage`, `create`, `sla`, `summary`, `health`, `audit` |
-| `src/adapters/outbound/` | Fábrica `DATABASE_URL` → SQLite o PostgreSQL (`psycopg`); sin ORM |
+| `src/adapters/outbound/` | Fábrica `DATABASE_URL` → SQLite o PostgreSQL (`psycopg`); triaje `LangGraphTriageAgent` / `RuleBasedTriageClassifier` vía `GEMINI_API_KEY`; sin ORM |
 | `Dockerfile` / `docker-compose.yml` | Runtime H004: `api` + `db` (`postgres:16-alpine`) |
 | `src/context_audit.py` | Auditoría de tokens (`tiktoken`) — fuerza bruta / grep / LSP |
 | `src/incident_repository.py` | Entrypoint del benchmark; delega en `SQLiteIncidentRepository` (JOIN, sin N+1) |
@@ -38,7 +38,9 @@ uv run python -m src.adapters.inbound.cli health
 uv run pytest
 uv run pytest -v tests/test_spec_003_lifecycle_sla.py
 uv run pytest -v tests/test_spec_004_postgres_runtime.py
+uv run pytest -v tests/test_spec_005_triage_agent.py
 # Runtime dedicado (opcional): docker compose up --build -d
+# Triaje agéntico (opcional): exportar GEMINI_API_KEY; sin clave → reglas heuristic
 uv run python -m src.context_audit --symbol evaluate_sla_status
 uv run python -m src.context_audit --symbol classify_incident_report
 uv run python -m src.context_audit --compare-formats

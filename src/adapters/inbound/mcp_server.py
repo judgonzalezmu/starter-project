@@ -11,6 +11,7 @@ from src.adapters.inbound.api.schemas import (
     ActiveIncidentsSummaryResponse,
     IncidentCreatedResponse,
     SLAEvaluationResponse,
+    TriageResponse,
 )
 from src.adapters.outbound.factory import create_incident_service
 from src.application.services import (
@@ -46,11 +47,14 @@ def triage_incident(incident_id: str, raw_text: str) -> dict:
     """Clasifica un reporte de incidente sin persistirlo en el almacén.
 
     Funcionamiento y efectos:
-        Usa las reglas deterministas de triaje del dominio para asignar
-        severidad, componente, equipo recomendado y clave de duplicados.
-        Es una operación de solo consulta: no crea ni modifica incidentes.
-        Úsala cuando el operador o el agente necesiten una clasificación
-        rápida antes de decidir si registrar el caso.
+        Delega en ``IncidentService`` y el clasificador inyectado
+        (``TriageClassifierPort``): con memoria semántica puede recuperar hasta
+        3 incidentes similares (umbral 0.45, abiertos o resueltos) como
+        contexto — sin playbooks —. Si el agente LLM completa, ``strategy`` es
+        ``langgraph_agent``; si falla o produce literales inválidos, cae al
+        motor determinista con ``strategy=heuristic_fallback``; sin clave de
+        proveedor usa reglas directas con ``strategy=heuristic``.
+        Operación de solo consulta: no crea ni modifica incidentes.
 
     Args:
         incident_id: Identificador lógico del reporte (p. ej. ``INC-1001``).
@@ -59,17 +63,23 @@ def triage_incident(incident_id: str, raw_text: str) -> dict:
             quedar vacío tras eliminar espacios.
 
     Returns:
-        Diccionario alineado con el JSON del CLI ``triage`` (vía ``asdict``),
-        con al menos: ``incident_id``, ``severity`` (P0–P3), ``component``,
-        ``rationale``, ``recommended_team``, ``duplicate_group_key`` y
-        ``consistency_ratio``.
+        Diccionario alineado con el JSON del CLI ``triage``: ``incident_id``,
+        ``severity`` (P0–P3), ``component``, ``rationale``,
+        ``recommended_team``, ``duplicate_group_key``, ``consistency_ratio``,
+        ``strategy`` (``heuristic`` | ``langgraph_agent`` |
+        ``heuristic_fallback``) y ``similar_incident_ids`` (lista ≤ 3).
 
     Errors / Raises:
         ValidationError: si ``incident_id`` o ``raw_text`` están vacíos tras
             ``.strip()``.
     """
-    result = IncidentService.triage_incident(incident_id, raw_text)
-    return asdict(result)
+    result = _service.triage_incident(incident_id, raw_text)
+    return TriageResponse.model_validate(
+        {
+            **result.__dict__,
+            "similar_incident_ids": list(result.similar_incident_ids),
+        }
+    ).model_dump(mode="json")
 
 
 @mcp.tool()
@@ -83,10 +93,13 @@ def create_incident(
 
     Funcionamiento y efectos:
         Persiste el incidente en el almacén seleccionado por ``DATABASE_URL``,
-        clasifica el texto con el núcleo de triaje y consulta duplicados
-        abiertos del mismo ``duplicate_group_key``. Usa esta herramienta solo
-        cuando debas crear un registro real; para una clasificación sin
-        escritura usa ``triage_incident``.
+        clasifica con el mismo ``TriageClassifierPort`` que ``triage_incident``
+        (memoria semántica opcional, agente LangGraph o reglas) y consulta
+        duplicados abiertos. Usa esta herramienta solo cuando debas crear un
+        registro real; para clasificación sin escritura usa ``triage_incident``.
+        Ante fallo del agente responde con clasificación determinista
+        (``triage_strategy=heuristic_fallback``); sin clave de proveedor usa
+        ``triage_strategy=heuristic``.
 
     Args:
         title: Título visible del incidente. Obligatorio; no vacío tras strip.
@@ -99,9 +112,10 @@ def create_incident(
 
     Returns:
         Diccionario con la misma forma que el CLI ``create`` /
-        ``IncidentCreatedResponse`` en modo JSON: datos del incidente,
-        clasificación (``severity``, ``component``, ``recommended_team``,
-        ``duplicate_group_key``, …), ``is_duplicate`` y ``duplicate_of``.
+        ``IncidentCreatedResponse``: datos del incidente, clasificación
+        (``severity``, ``component``, ``recommended_team``,
+        ``duplicate_group_key``, ``triage_strategy``, ``similar_incident_ids``),
+        ``is_duplicate`` y ``duplicate_of``.
 
     Errors / Raises:
         ValidationError: título/texto vacíos, ``created_at`` inválido u otras
@@ -120,7 +134,11 @@ def create_incident(
         created_at=parsed_created,
     )
     return IncidentCreatedResponse.model_validate(
-        {**result.__dict__, "duplicate_of": list(result.duplicate_of)}
+        {
+            **result.__dict__,
+            "duplicate_of": list(result.duplicate_of),
+            "similar_incident_ids": list(result.similar_incident_ids),
+        }
     ).model_dump(mode="json")
 
 

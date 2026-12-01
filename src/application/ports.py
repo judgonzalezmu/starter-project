@@ -9,6 +9,7 @@ from src.domain.models import (
     Incident,
     IncidentStatus,
     SimilarIncidentMatch,
+    TriageResult,
 )
 
 
@@ -73,3 +74,11 @@ class DuplicateDetectorPort(Protocol):
         duplicate_group_key: str,
     ) -> DuplicateDetectionResult:
         """Evalúa duplicados abiertos para el incidente dado."""
+
+
+@runtime_checkable
+class TriageClassifierPort(Protocol):
+    """Clasificación de reportes; el adaptador oculta reglas, agente o dobles."""
+
+    def classify(self, incident_id: str, raw_text: str) -> TriageResult:
+        """Produce un ``TriageResult`` completo (incluidos strategy y similares)."""

@@ -12,6 +12,7 @@ from src.application.ports import (
     DuplicateDetectorPort,
     IncidentRepositoryPort,
     IncidentSemanticSearchPort,
+    TriageClassifierPort,
 )
 from src.domain.models import (
     Incident,
@@ -91,6 +92,8 @@ class CreationResult:
     consistency_ratio: float
     is_duplicate: bool
     duplicate_of: tuple[str, ...]
+    triage_strategy: str = "heuristic"
+    similar_incident_ids: tuple[str, ...] = ()
 
 
 def parse_optional_naive_datetime(
@@ -141,10 +144,12 @@ class IncidentService:
         repository: IncidentRepositoryPort,
         semantic_store: IncidentSemanticSearchPort | None = None,
         duplicate_detector: DuplicateDetectorPort | None = None,
+        triage_classifier: TriageClassifierPort | None = None,
     ) -> None:
         self._repository = repository
         self._semantic_store = semantic_store
         self._duplicate_detector = duplicate_detector
+        self._triage_classifier = triage_classifier
 
     def check_operational_health(self) -> OperationalHealth:
         """Comprueba conectividad real del almacén (`SELECT 1` en el adaptador)."""
@@ -152,8 +157,7 @@ class IncidentService:
             return OperationalHealth(status="ok", database="connected")
         return OperationalHealth(status="error", database="unavailable")
 
-    @staticmethod
-    def triage_incident(incident_id: str, raw_text: str) -> TriageResult:
+    def triage_incident(self, incident_id: str, raw_text: str) -> TriageResult:
         """Clasifica un reporte sin persistirlo.
 
         Raises:
@@ -165,7 +169,12 @@ class IncidentService:
             raise ValidationError(
                 "incident_id y raw_text son obligatorios y no pueden estar vacíos."
             )
-        return classify_incident_report(cleaned_id, cleaned_text)
+        return self._classify(cleaned_id, cleaned_text)
+
+    def _classify(self, incident_id: str, raw_text: str) -> TriageResult:
+        if self._triage_classifier is None:
+            return classify_incident_report(incident_id, raw_text)
+        return self._triage_classifier.classify(incident_id, raw_text)
 
     def create_incident(
         self,
@@ -213,7 +222,7 @@ class IncidentService:
                     "resolved_at no puede ser anterior a created_at."
                 )
 
-        triage = classify_incident_report(new_id, cleaned_text)
+        triage = self._classify(new_id, cleaned_text)
         if self._duplicate_detector is not None:
             detection = self._duplicate_detector.detect_open_duplicates(
                 incident_id=new_id,
@@ -279,6 +288,8 @@ class IncidentService:
             consistency_ratio=triage.consistency_ratio,
             is_duplicate=is_duplicate,
             duplicate_of=duplicate_ids,
+            triage_strategy=triage.strategy,
+            similar_incident_ids=triage.similar_incident_ids,
         )
 
     def search_similar_incidents(

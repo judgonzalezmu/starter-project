@@ -18,7 +18,6 @@ from src.application.ports import PersistenceUnavailableError
 from src.application.services import (
     IncidentAlreadyExistsError,
     IncidentNotFoundError,
-    IncidentService,
     ValidationError,
     parse_optional_naive_datetime,
     parse_reference_time,
@@ -42,10 +41,15 @@ def create_app() -> FastAPI:
     @app.post("/api/v1/incidents/triage", response_model=TriageResponse)
     def triage_incident(body: TriageRequest) -> TriageResponse:
         try:
-            result = IncidentService.triage_incident(body.incident_id, body.raw_text)
+            result = service.triage_incident(body.incident_id, body.raw_text)
         except ValidationError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
-        return TriageResponse.model_validate(result)
+        return TriageResponse.model_validate(
+            {
+                **result.__dict__,
+                "similar_incident_ids": list(result.similar_incident_ids),
+            }
+        )
 
     @app.post(
         "/api/v1/incidents",
@@ -80,6 +84,7 @@ def create_app() -> FastAPI:
             {
                 **result.__dict__,
                 "duplicate_of": list(result.duplicate_of),
+                "similar_incident_ids": list(result.similar_incident_ids),
             }
         )
 

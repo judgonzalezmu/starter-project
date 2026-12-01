@@ -13,13 +13,13 @@ from src.adapters.inbound.api.schemas import (
     ActiveIncidentsSummaryResponse,
     IncidentCreatedResponse,
     SLAEvaluationResponse,
+    TriageResponse,
 )
 from src.adapters.outbound.factory import create_incident_service
 from src.application.ports import PersistenceUnavailableError
 from src.application.services import (
     IncidentAlreadyExistsError,
     IncidentNotFoundError,
-    IncidentService,
     ValidationError,
     parse_optional_naive_datetime,
     parse_reference_time,
@@ -44,11 +44,18 @@ def triage(
 ) -> None:
     """Clasifica un reporte e imprime el TriageResult en JSON por stdout."""
     try:
-        result = IncidentService.triage_incident(incident_id, raw_text)
+        service = create_incident_service()
+        result = service.triage_incident(incident_id, raw_text)
     except ValidationError as exc:
         typer.echo(str(exc), err=True)
         raise typer.Exit(code=1) from exc
-    typer.echo(json.dumps(asdict(result), ensure_ascii=False))
+    payload = TriageResponse.model_validate(
+        {
+            **result.__dict__,
+            "similar_incident_ids": list(result.similar_incident_ids),
+        }
+    ).model_dump(mode="json")
+    typer.echo(json.dumps(payload, ensure_ascii=False))
 
 
 @app.command("health")
@@ -110,7 +117,11 @@ def create(
         typer.echo(str(exc), err=True)
         raise typer.Exit(code=1) from exc
     payload = IncidentCreatedResponse.model_validate(
-        {**result.__dict__, "duplicate_of": list(result.duplicate_of)}
+        {
+            **result.__dict__,
+            "duplicate_of": list(result.duplicate_of),
+            "similar_incident_ids": list(result.similar_incident_ids),
+        }
     ).model_dump(mode="json")
     typer.echo(json.dumps(payload, ensure_ascii=False, default=_json_default))
 
@@ -191,7 +202,11 @@ def audit(
     incidents = json.loads(sample_path.read_text(encoding="utf-8"))
     for item in incidents:
         triage_result = classify_incident_report(item["id"], item["raw_text"])
-        typer.echo(json.dumps(asdict(triage_result), ensure_ascii=False))
+        payload = {
+            **asdict(triage_result),
+            "similar_incident_ids": list(triage_result.similar_incident_ids),
+        }
+        typer.echo(json.dumps(payload, ensure_ascii=False))
 
 
 if __name__ == "__main__":
