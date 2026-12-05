@@ -174,21 +174,17 @@ def reset_eval_tables(eval_dsn: str) -> None:
         conn.commit()
 
 
-def seed_eval_corpus(
-    repository: IncidentRepositoryPort,
-    semantic_store: IncidentSemanticSearchPort | None = None,
-    sample_path: Path | str | None = None,
-) -> list[str]:
-    """Siembra los 8 incidentes canónicos (inyectable para pruebas offline)."""
+def load_seed_corpus(sample_path: Path | str | None = None) -> list[Incident]:
+    """Carga los 8 incidentes canónicos desde sample, excluyendo consultas de dup."""
     path = Path(sample_path) if sample_path is not None else _DEFAULT_SAMPLE_PATH
     rows: list[dict[str, str]] = json.loads(path.read_text(encoding="utf-8"))
     by_id = {row["id"]: row for row in rows if "id" in row}
 
     for excluded_id in _EXCLUDED_QUERY_IDS:
-        # Defensa en profundidad: nunca sembrar consultas de duplicación.
+        # Defensa en profundidad: nunca incluir consultas de duplicación.
         by_id.pop(excluded_id, None)
 
-    seeded: list[str] = []
+    incidents: list[Incident] = []
     for incident_id in CORPUS_INCIDENT_IDS:
         if incident_id in _EXCLUDED_QUERY_IDS:
             continue
@@ -198,18 +194,37 @@ def seed_eval_corpus(
                 f"Falta el incidente canónico {incident_id} en {path.name}."
             )
         meta = CANONICAL_METADATA[incident_id]
-        incident = Incident(
-            incident_id=incident_id,
-            title=meta["title"],
-            component=meta["component"],
-            severity=meta["severity"],
-            status="OPEN",
-            created_at=datetime.fromisoformat(row["created_at"]),
-            resolved_at=None,
-            raw_text=row["raw_text"],
-            recommended_team=meta["recommended_team"],
-            duplicate_group_key=meta["duplicate_group_key"],
+        incidents.append(
+            Incident(
+                incident_id=incident_id,
+                title=meta["title"],
+                component=meta["component"],
+                severity=meta["severity"],
+                status="OPEN",
+                created_at=datetime.fromisoformat(row["created_at"]),
+                resolved_at=None,
+                raw_text=row["raw_text"],
+                recommended_team=meta["recommended_team"],
+                duplicate_group_key=meta["duplicate_group_key"],
+            )
         )
+
+    if len(incidents) != len(CORPUS_INCIDENT_IDS):
+        raise ValueError(
+            f"Se esperaban {len(CORPUS_INCIDENT_IDS)} incidentes canónicos; "
+            f"se cargaron {len(incidents)}."
+        )
+    return incidents
+
+
+def seed_eval_corpus(
+    repository: IncidentRepositoryPort,
+    semantic_store: IncidentSemanticSearchPort | None = None,
+    sample_path: Path | str | None = None,
+) -> list[str]:
+    """Siembra los 8 incidentes canónicos (inyectable para pruebas offline)."""
+    seeded: list[str] = []
+    for incident in load_seed_corpus(sample_path):
         repository.save_incident(incident)
         if semantic_store is not None:
             semantic_store.index_incident(
@@ -219,13 +234,7 @@ def seed_eval_corpus(
                 component=incident.component,
                 status=incident.status,
             )
-        seeded.append(incident_id)
-
-    if len(seeded) != len(CORPUS_INCIDENT_IDS):
-        raise ValueError(
-            f"Se esperaban {len(CORPUS_INCIDENT_IDS)} incidentes canónicos; "
-            f"se sembraron {len(seeded)}."
-        )
+        seeded.append(incident.incident_id)
     return seeded
 
 
