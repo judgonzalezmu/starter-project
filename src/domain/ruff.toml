@@ -17,5 +17,6 @@ langgraph = { msg = "El dominio no depende de LangGraph." }
 langchain_core = { msg = "El dominio no depende de LangChain." }
 langchain_google_genai = { msg = "El dominio no depende de LangChain Google GenAI." }
 pgvector = { msg = "El dominio no depende de pgvector." }
+mlflow = { msg = "El dominio no depende de MLflow (evaluación)." }
 "src.application" = { msg = "El dominio no importa la capa de aplicación." }
 "src.adapters" = { msg = "El dominio no importa adaptadores." }

@@ -11,6 +11,7 @@ langgraph = { msg = "El inbound no depende de LangGraph; usa la fábrica outboun
 langchain_core = { msg = "El inbound no depende de LangChain; usa la fábrica outbound." }
 langchain_google_genai = { msg = "El inbound no depende de LangChain Google GenAI; usa la fábrica outbound." }
 pgvector = { msg = "El inbound no depende de pgvector; usa la fábrica outbound." }
+mlflow = { msg = "El inbound no depende de MLflow (evaluación)." }
 "src.adapters.outbound.sqlite_repository" = { msg = "El inbound no construye el repositorio concreto." }
 "src.adapters.outbound.postgres_repository" = { msg = "El inbound no construye el repositorio concreto." }
 "src.adapters.outbound.pgvector_semantic_store" = { msg = "El inbound no construye el almacén semántico concreto." }

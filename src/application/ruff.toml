@@ -17,4 +17,5 @@ langgraph = { msg = "La aplicación no depende de LangGraph." }
 langchain_core = { msg = "La aplicación no depende de LangChain." }
 langchain_google_genai = { msg = "La aplicación no depende de LangChain Google GenAI." }
 pgvector = { msg = "La aplicación no depende de pgvector." }
+mlflow = { msg = "La aplicación no depende de MLflow (evaluación)." }
 "src.adapters" = { msg = "La aplicación no importa adaptadores." }
