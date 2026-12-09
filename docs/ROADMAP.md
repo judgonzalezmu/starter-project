@@ -34,6 +34,12 @@ Sustituir las reglas literales de clasificación (severidad, componente, equipo 
 
 **Resultado:** el triaje deja de depender solo de reglas fijas; el agente propone clasificación con contexto histórico y, si falla o no aplica, el motor determinista cubre el mismo contrato en REST, CLI y MCP.
 
+## H006 — Evaluación sistemática de agentes (Graders & Evals)
+
+Disponer de una **suite reproducible** que compare cuantitativamente los clasificadores deterministas heredados frente a los agentes LangGraph en métricas exactas y calidad de justificación (**LLM-as-a-Judge**), sobre una plataforma de evaluación **autohospedada en contenedores**.
+
+**Resultado:** se puede medir y contrastar de forma repetible el rendimiento del triaje heurístico frente al agéntico (exactitud + calidad de justificación) sin depender de un servicio de evaluación externo.
+
 ---
 
 ### Notas de alcance
