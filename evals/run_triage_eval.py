@@ -115,7 +115,11 @@ def _print_comparative_summary(
 
 
 def run_triage_eval(*, skip_judge: bool = False) -> int:
-    """Siembra db-eval, ejecuta las dos corridas MLflow e imprime el resumen."""
+    """Siembra db-eval, ejecuta las dos corridas MLflow e imprime el resumen.
+
+    Si el juez está requerido y falla (construcción o evaluación), aborta con
+    código ≠ 0 y no publica un resumen comparativo como corrida completa.
+    """
     if not (os.environ.get("GEMINI_API_KEY") or "").strip():
         print(
             "GEMINI_API_KEY es obligatoria (embeddings + LangGraph triage).",
@@ -137,7 +141,16 @@ def run_triage_eval(*, skip_judge: bool = False) -> int:
         return 1
 
     dataset = load_triage_dataset()
-    scorers = _build_scorers(skip_judge=skip_judge)
+    try:
+        scorers = _build_scorers(skip_judge=skip_judge)
+    except Exception as exc:
+        print(
+            f"Corrida abortada: juez/scorers no disponibles ({exc}). "
+            "Relanzar con --skip-judge para métricas solo deterministas.",
+            file=sys.stderr,
+        )
+        return 1
+
     semantic_store = PgVectorIncidentSemanticStore(dsn=eval_dsn)
 
     common_params = {
@@ -151,29 +164,40 @@ def run_triage_eval(*, skip_judge: bool = False) -> int:
     }
 
     # Producto expone strategy="heuristic" (no strategy_name); corrida nombrada baseline.
-    baseline = RuleBasedTriageClassifier()
-    with mlflow.start_run(run_name=_RUN_BASELINE) as run_h:
-        mlflow.log_params(
-            {**common_params, "classifier": "RuleBasedTriageClassifier"}
-        )
-        result_h = genai_evaluate(
-            data=dataset,
-            predict_fn=_make_predict_fn(baseline),
-            scorers=scorers,
-        )
-        print(f"Run baseline id={run_h.info.run_id}")
-        _print_metrics_block(_RUN_BASELINE, result_h.metrics)
+    try:
+        baseline = RuleBasedTriageClassifier()
+        with mlflow.start_run(run_name=_RUN_BASELINE) as run_h:
+            mlflow.log_params(
+                {**common_params, "classifier": "RuleBasedTriageClassifier"}
+            )
+            result_h = genai_evaluate(
+                data=dataset,
+                predict_fn=_make_predict_fn(baseline),
+                scorers=scorers,
+            )
+            print(f"Run baseline id={run_h.info.run_id}")
+            _print_metrics_block(_RUN_BASELINE, result_h.metrics)
 
-    agent = LangGraphTriageAgent(semantic_store)
-    with mlflow.start_run(run_name=_RUN_AGENT) as run_a:
-        mlflow.log_params({**common_params, "classifier": "LangGraphTriageAgent"})
-        result_a = genai_evaluate(
-            data=dataset,
-            predict_fn=_make_predict_fn(agent),
-            scorers=scorers,
+        agent = LangGraphTriageAgent(semantic_store)
+        with mlflow.start_run(run_name=_RUN_AGENT) as run_a:
+            mlflow.log_params(
+                {**common_params, "classifier": "LangGraphTriageAgent"}
+            )
+            result_a = genai_evaluate(
+                data=dataset,
+                predict_fn=_make_predict_fn(agent),
+                scorers=scorers,
+            )
+            print(f"Run langgraph id={run_a.info.run_id}")
+            _print_metrics_block(_RUN_AGENT, result_a.metrics)
+    except Exception as exc:
+        print(
+            f"Corrida abortada: fallo durante la evaluación ({exc}). "
+            "No se publica un informe completo parcial. "
+            "Si el juez no está disponible, relanzar con --skip-judge.",
+            file=sys.stderr,
         )
-        print(f"Run langgraph id={run_a.info.run_id}")
-        _print_metrics_block(_RUN_AGENT, result_a.metrics)
+        return 1
 
     _print_comparative_summary(result_h.metrics, result_a.metrics)
     return 0

@@ -157,6 +157,46 @@ def test_bdd_triage_rationale_judge_gemini_uri_offline(
     assert explicit.model == "gemini:/gemini-2.5-pro"
 
 
+def test_bdd_skip_judge_cli_flag(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Escenario US3.3 — CLI ``--skip-judge`` se propaga al runner."""
+    import evals.run_triage_eval as runner
+
+    seen: dict[str, bool] = {}
+
+    def _fake_run(*, skip_judge: bool = False) -> int:
+        seen["skip_judge"] = skip_judge
+        return 0
+
+    monkeypatch.setattr(runner, "run_triage_eval", _fake_run)
+    assert runner.main(["--skip-judge"]) == 0
+    assert seen["skip_judge"] is True
+    assert runner.main([]) == 0
+    assert seen["skip_judge"] is False
+
+
+def test_bdd_abort_when_required_judge_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Escenario US3.4 — juez requerido falla → corrida aborta (exit 1), offline."""
+    import evals.run_triage_eval as runner
+
+    def _boom_judge(*_a: object, **_k: object) -> None:
+        raise RuntimeError("judge unavailable")
+
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key-not-used")
+    monkeypatch.setattr(
+        runner,
+        "resolve_eval_database_url",
+        lambda: "postgresql://u:p@h/incidentops_eval",
+    )
+    monkeypatch.setattr(runner, "prepare_eval_environment", lambda: ["INC-1001"])
+    monkeypatch.setattr(runner.mlflow, "set_tracking_uri", lambda *_a, **_k: None)
+    monkeypatch.setattr(runner.mlflow, "set_experiment", lambda *_a, **_k: None)
+    monkeypatch.setattr(runner, "build_triage_rationale_judge", _boom_judge)
+
+    assert runner.run_triage_eval(skip_judge=False) == 1
+
+
 def test_bdd_comparative_mlflow_runs_on_db_eval_without_src_changes() -> None:
     """Escenario 5 — Dos corridas MLflow comparativas sobre db-eval sin alterar src/."""
     source = _RUNNER_PATH.read_text(encoding="utf-8")
@@ -170,6 +210,7 @@ def test_bdd_comparative_mlflow_runs_on_db_eval_without_src_changes() -> None:
     assert "prepare_eval_environment" in source
     assert "--skip-judge" in source
     assert "resolve_eval_database_url" in source
+    assert "Corrida abortada" in source
 
     writes_src = False
     for node in ast.walk(tree):
