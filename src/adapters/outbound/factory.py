@@ -12,6 +12,7 @@ from src.adapters.outbound.langgraph_triage_agent import (
     LangGraphTriageAgent,
     RuleBasedTriageClassifier,
 )
+from src.adapters.outbound.observability import configure_mlflow_tracing
 from src.adapters.outbound.pgvector_semantic_store import PgVectorIncidentSemanticStore
 from src.adapters.outbound.postgres_repository import PostgresIncidentRepository
 from src.adapters.outbound.sqlite_repository import SQLiteIncidentRepository
@@ -67,6 +68,7 @@ def create_incident_service(database_url: str | None = None) -> IncidentService:
     clasificador de triaje usa ``LangGraphTriageAgent`` si hay clave Gemini y
     ``RuleBasedTriageClassifier`` si falta. En SQLite sin clave no hay store.
     """
+    configure_mlflow_tracing()
     resolved = _resolve_url(database_url).strip()
     repo = create_incident_repository(database_url)
     has_gemini = bool((os.environ.get("GEMINI_API_KEY") or "").strip())

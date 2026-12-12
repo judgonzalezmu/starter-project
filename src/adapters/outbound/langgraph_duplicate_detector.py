@@ -11,6 +11,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command
 from pydantic import BaseModel, Field
 
+from src.adapters.outbound.observability import configure_mlflow_tracing
 from src.application.ports import (
     IncidentRepositoryPort,
     IncidentSemanticSearchPort,
@@ -96,6 +97,7 @@ class LangGraphDuplicateDetector:
         semantic_search: IncidentSemanticSearchPort,
         repository: IncidentRepositoryPort,
     ) -> None:
+        configure_mlflow_tracing()
         self._semantic_search = semantic_search
         self._heuristic = HeuristicDuplicateDetector(repository)
         self._graph = self._build_graph()
