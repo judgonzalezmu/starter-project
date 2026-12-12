@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+      - "entregable-*"
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  validate:
+    name: Lint, tests, compose
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Set up Python
+        run: uv python install
+
+      - name: Install dependencies
+        run: uv sync --frozen --group dev
+
+      - name: Ruff (estilo + fronteras hexagonales TID251)
+        run: uv run ruff check src/ evals/ tests/
+
+      - name: Pytest con cobertura dominio/aplicación (≥80%)
+        run: >
+          uv run pytest -v
+          --cov=src/domain
+          --cov=src/application
+          --cov-report=term-missing
+          --cov-fail-under=80
+
+      - name: Validar docker compose (profile eval)
+        run: docker compose --profile eval config -q

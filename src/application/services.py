@@ -40,6 +40,10 @@ class IncidentNotFoundError(Exception):
     """El incidente pedido no existe en el almacén."""
 
 
+class RepositoryNotConfiguredError(ValidationError):
+    """Dependencia de persistencia/búsqueda requerida no está cableada."""
+
+
 class IncidentAlreadyExistsError(Exception):
     """El `incident_id` ya está registrado; no se sobrescribe."""
 
@@ -301,7 +305,8 @@ class IncidentService:
         """Busca incidentes similares por similitud semántica (coseno).
 
         Raises:
-            ValidationError: query vacía, ``limit <= 0`` o store no configurado.
+            ValidationError: query vacía o ``limit <= 0``.
+            RepositoryNotConfiguredError: almacén vectorial no cableado.
         """
         cleaned_query = query.strip()
         if not cleaned_query:
@@ -309,7 +314,7 @@ class IncidentService:
         if limit <= 0:
             raise ValidationError("limit debe ser un entero mayor que 0.")
         if self._semantic_store is None:
-            raise ValidationError(
+            raise RepositoryNotConfiguredError(
                 "El almacén vectorial no está configurado o no está disponible."
             )
         return self._semantic_store.search_similar(
