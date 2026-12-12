@@ -160,9 +160,20 @@ class _RecordingStructuredInvoker:
         self._decide = decide
         self._call_log = call_log
 
-    def invoke(self, prompt: str) -> _LlmDuplicateVerdict:
-        self._call_log.append(prompt)
-        return self._decide(prompt)
+    def invoke(self, prompt: object) -> _LlmDuplicateVerdict:
+        # Acepta str legacy o lista SystemMessage/HumanMessage (GREEN V2).
+        if isinstance(prompt, str):
+            logged = prompt
+        elif isinstance(prompt, (list, tuple)):
+            parts: list[str] = []
+            for item in prompt:
+                content = getattr(item, "content", item)
+                parts.append(content if isinstance(content, str) else str(content))
+            logged = "\n".join(parts)
+        else:
+            logged = str(prompt)
+        self._call_log.append(logged)
+        return self._decide(logged)
 
 
 @dataclass
