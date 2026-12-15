@@ -35,9 +35,10 @@ def count_tokens(text: str, encoding_name: str = "o200k_base") -> Tuple[int, str
     if tiktoken is not None:
         try:
             enc = tiktoken.get_encoding(encoding_name)
-            return len(enc.encode(text)), f"tiktoken ({encoding_name})"
         except Exception:
-            pass
+            enc = None
+        else:
+            return len(enc.encode(text)), f"tiktoken ({encoding_name})"
 
     # Respaldo BPE local en caso de ejecutar fuera del entorno virtual de `uv`
     chunks = re.findall(r"[A-Za-z_]+|\d+|\s+|[^\w\s]", text)

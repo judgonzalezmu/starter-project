@@ -7,10 +7,14 @@ WORKDIR /app
 ENV PYTHONPATH=/app
 ENV PATH="/app/.venv/bin:$PATH"
 
+RUN useradd --create-home --uid 10001 --shell /usr/sbin/nologin appuser
+
 COPY pyproject.toml uv.lock ./
 COPY src ./src
 
-RUN uv sync --frozen --no-dev
+RUN uv sync --frozen --no-dev && chown -R appuser:appuser /app
+
+USER appuser
 
 EXPOSE 8000
 

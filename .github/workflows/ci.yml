@@ -31,6 +31,9 @@ jobs:
       - name: Ruff (estilo + fronteras hexagonales TID251)
         run: uv run ruff check src/ evals/ tests/
 
+      - name: Ruff seguridad (Bandit select S)
+        run: uv run ruff check --select S src/
+
       - name: Pytest con cobertura dominio/aplicación (≥80%)
         run: >
           uv run pytest -v

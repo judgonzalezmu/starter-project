@@ -13,19 +13,41 @@ from src.application.ports import PersistenceUnavailableError
 from src.domain.models import Incident, SeverityLevel
 from src.domain.sla_calculator import SLA_POLICY_TABLE
 
-_INCIDENT_COLUMNS = """
-i.incident_id, i.title, i.component, i.severity, i.status,
-i.created_at, i.resolved_at, i.raw_text, i.recommended_team, i.duplicate_group_key
+_GET_BY_ID_SQL = """
+SELECT i.incident_id, i.title, i.component, i.severity, i.status,
+       i.created_at, i.resolved_at, i.raw_text, i.recommended_team,
+       i.duplicate_group_key
+FROM incidents AS i
+WHERE i.incident_id = ?
 """
 
-_ACTIVE_COLUMNS = f"""
-SELECT {_INCIDENT_COLUMNS}
+_FIND_OPEN_DUPLICATES_SQL = """
+SELECT i.incident_id, i.title, i.component, i.severity, i.status,
+       i.created_at, i.resolved_at, i.raw_text, i.recommended_team,
+       i.duplicate_group_key
+FROM incidents AS i
+WHERE i.duplicate_group_key = ?
+  AND i.status IN (?, ?, ?)
+"""
+
+_ACTIVE_COLUMNS = """
+SELECT i.incident_id, i.title, i.component, i.severity, i.status,
+       i.created_at, i.resolved_at, i.raw_text, i.recommended_team,
+       i.duplicate_group_key
 FROM incidents AS i
 INNER JOIN sla_policies AS p ON p.severity = i.severity
 WHERE i.status IN ('OPEN', 'IN_PROGRESS')
 """
 
-_ACTIVE_BY_COMPONENT = _ACTIVE_COLUMNS + "  AND i.component = ?"
+_ACTIVE_BY_COMPONENT = """
+SELECT i.incident_id, i.title, i.component, i.severity, i.status,
+       i.created_at, i.resolved_at, i.raw_text, i.recommended_team,
+       i.duplicate_group_key
+FROM incidents AS i
+INNER JOIN sla_policies AS p ON p.severity = i.severity
+WHERE i.status IN ('OPEN', 'IN_PROGRESS')
+  AND i.component = ?
+"""
 
 _OPEN_DUPLICATE_STATUSES = ("OPEN", "IN_PROGRESS", "ESCALATION_REQUIRED")
 
@@ -134,11 +156,7 @@ class SQLiteIncidentRepository:
     def get_incident(self, incident_id: str) -> Incident | None:
         try:
             row = self._connection.execute(
-                f"""
-                SELECT {_INCIDENT_COLUMNS}
-                FROM incidents AS i
-                WHERE i.incident_id = ?
-                """,
+                _GET_BY_ID_SQL,
                 (incident_id,),
             ).fetchone()
         except sqlite3.Error as exc:
@@ -150,15 +168,9 @@ class SQLiteIncidentRepository:
         return _incident_from_row(row)
 
     def find_open_duplicates(self, duplicate_group_key: str) -> list[Incident]:
-        placeholders = ", ".join("?" for _ in _OPEN_DUPLICATE_STATUSES)
         try:
             rows = self._connection.execute(
-                f"""
-                SELECT {_INCIDENT_COLUMNS}
-                FROM incidents AS i
-                WHERE i.duplicate_group_key = ?
-                  AND i.status IN ({placeholders})
-                """,
+                _FIND_OPEN_DUPLICATES_SQL,
                 (duplicate_group_key, *_OPEN_DUPLICATE_STATUSES),
             ).fetchall()
         except sqlite3.Error as exc:

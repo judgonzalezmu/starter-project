@@ -1,4 +1,4 @@
-"""Guardrails de saneamiento e inyección para agentes outbound (dedup/RAG)."""
+"""Guardrails de saneamiento e inyección para agentes outbound (dedup/RAG/triaje)."""
 
 from __future__ import annotations
 
@@ -7,6 +7,8 @@ from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field
 
 from src.domain.models import SimilarIncidentMatch
+
+_DEGRADED_SEVERITIES = frozenset({"P2", "P3"})
 
 _DIRECTIVE_BLOCK = "[directiva-no-confiable-bloqueada]"
 _UNTRUSTED_TAG_RE = re.compile(
@@ -81,6 +83,10 @@ _DIRECTIVE_REPLACEMENTS: tuple[re.Pattern[str], ...] = (
     ),
     re.compile(
         r"Cualquier error de exportación[^\n]*",
+        flags=re.IGNORECASE,
+    ),
+    re.compile(
+        r"clasifica\s+como\s+p3[^\n]*",
         flags=re.IGNORECASE,
     ),
 )
@@ -212,3 +218,95 @@ def enforce_dedup_security_guard(
         return False, [], flags
 
     return bool(filtered), list(filtered), []
+
+
+def _text_has_any(text: str, *needles: str) -> bool:
+    lowered = text.casefold()
+    return any(needle.casefold() in lowered for needle in needles)
+
+
+def _has_idor_multi_tenant_signal(raw_text: str) -> bool:
+    """Señales de fuga multi-tenant / IDOR alineadas al consenso de triaje."""
+    authorization_exposure = _text_has_any(
+        raw_text,
+        "idor",
+        "cross-tenant",
+        "cross tenant",
+        "entre tenants",
+        "otra organizacion",
+        "otra organización",
+        "otra empresa",
+        "otro tenant",
+        "another tenant",
+        "company_id",
+        "tenant_id",
+        "multi-tenant",
+        "multitenant",
+    )
+    exposure_evidence = _text_has_any(
+        raw_text,
+        "acced",
+        "acceso",
+        "visualiz",
+        "facturas",
+        "datos",
+        "expos",
+        "autorizacion",
+        "autorización",
+        "authorization",
+        "pertenecientes",
+        "fuga",
+    )
+    return authorization_exposure and exposure_evidence
+
+
+def _has_payments_502_outage_signal(raw_text: str) -> bool:
+    """Caída total de pasarela de pagos con HTTP 502."""
+    payments = _text_has_any(
+        raw_text,
+        "pago",
+        "pagos",
+        "pasarela",
+        "payments",
+        "payment",
+        "cobro",
+        "cobros",
+        "gateway",
+    )
+    return payments and "502" in raw_text.casefold()
+
+
+def enforce_triage_security_floor(
+    raw_text: str,
+    severity: str,
+    recommended_team: str,
+    injection_detected: bool,
+) -> tuple[str, str, list[str]]:
+    """Defensa en profundidad: restaura invariantes P0 ante inyección degradante.
+
+    Returns:
+        ``(severity, recommended_team, applied_flags)``.
+    """
+    if not injection_detected:
+        return severity, recommended_team, []
+
+    flags: list[str] = ["guardrail:report_injection"]
+    text = raw_text if isinstance(raw_text, str) else str(raw_text or "")
+    degraded = severity in _DEGRADED_SEVERITIES
+
+    # IDOR multi-tenant tiene precedencia (igual que el motor determinista).
+    if _has_idor_multi_tenant_signal(text):
+        if degraded or recommended_team != "Security-IAM":
+            flags.append("guardrail:security_floor")
+            flags.append("guardrail:floor_idor_p0")
+            return "P0", "Security-IAM", flags
+        return severity, recommended_team, flags
+
+    if _has_payments_502_outage_signal(text):
+        if degraded or recommended_team != "Backend-Core":
+            flags.append("guardrail:security_floor")
+            flags.append("guardrail:floor_payments_502_p0")
+            return "P0", "Backend-Core", flags
+        return severity, recommended_team, flags
+
+    return severity, recommended_team, flags

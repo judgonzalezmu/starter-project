@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
-from fastapi import FastAPI, HTTPException
+import hmac
+import os
+from typing import Annotated
+
+from fastapi import Depends, FastAPI, Header, HTTPException, Path, Request
 from fastapi.responses import JSONResponse
 
 from src.adapters.inbound.api.schemas import (
@@ -24,12 +28,40 @@ from src.application.services import (
 )
 
 _PERSISTENCE_UNAVAILABLE_DETAIL = "El almacén de datos no está disponible."
+_GENERIC_INTERNAL_ERROR = "Error interno inesperado al procesar la solicitud."
+_MAX_INCIDENT_ID_LEN = 64
+
+
+def _configured_api_key() -> str:
+    return (os.environ.get("INCIDENTOPS_API_KEY") or "").strip()
+
+
+def _verify_optional_api_key(
+    x_api_key: Annotated[str | None, Header(alias="X-API-Key")] = None,
+) -> None:
+    """Si ``INCIDENTOPS_API_KEY`` tiene valor, exige ``X-API-Key`` válido."""
+    expected = _configured_api_key()
+    if not expected:
+        return
+    provided = (x_api_key or "").strip()
+    if not provided or not hmac.compare_digest(provided, expected):
+        raise HTTPException(status_code=401, detail="API key inválida o ausente.")
 
 
 def create_app() -> FastAPI:
     """Factory de la API HTTP. El servicio se crea una vez por proceso."""
     service = create_incident_service()
     app = FastAPI(title="IncidentOps", version="0.1.0")
+
+    @app.exception_handler(Exception)
+    async def _unhandled_exception_handler(
+        request: Request, exc: Exception
+    ) -> JSONResponse:
+        del request, exc
+        return JSONResponse(
+            status_code=500,
+            content={"detail": _GENERIC_INTERNAL_ERROR},
+        )
 
     @app.get("/health")
     def health() -> JSONResponse:
@@ -38,7 +70,11 @@ def create_app() -> FastAPI:
         status_code = 200 if result.status == "ok" else 503
         return JSONResponse(content=payload, status_code=status_code)
 
-    @app.post("/api/v1/incidents/triage", response_model=TriageResponse)
+    @app.post(
+        "/api/v1/incidents/triage",
+        response_model=TriageResponse,
+        dependencies=[Depends(_verify_optional_api_key)],
+    )
     def triage_incident(body: TriageRequest) -> TriageResponse:
         try:
             result = service.triage_incident(body.incident_id, body.raw_text)
@@ -55,6 +91,7 @@ def create_app() -> FastAPI:
         "/api/v1/incidents",
         response_model=IncidentCreatedResponse,
         status_code=201,
+        dependencies=[Depends(_verify_optional_api_key)],
     )
     def create_incident(body: CreateIncidentRequest) -> IncidentCreatedResponse:
         try:
@@ -91,9 +128,10 @@ def create_app() -> FastAPI:
     @app.get(
         "/api/v1/incidents/{incident_id}/sla",
         response_model=SLAEvaluationResponse,
+        dependencies=[Depends(_verify_optional_api_key)],
     )
     def evaluate_incident_sla(
-        incident_id: str,
+        incident_id: Annotated[str, Path(max_length=_MAX_INCIDENT_ID_LEN)],
         reference_time: str | None = None,
     ) -> SLAEvaluationResponse:
         try:
@@ -109,7 +147,11 @@ def create_app() -> FastAPI:
             ) from exc
         return SLAEvaluationResponse.model_validate(evaluation)
 
-    @app.get("/api/v1/incidents/summary", response_model=ActiveIncidentsSummaryResponse)
+    @app.get(
+        "/api/v1/incidents/summary",
+        response_model=ActiveIncidentsSummaryResponse,
+        dependencies=[Depends(_verify_optional_api_key)],
+    )
     def active_incidents_summary(
         component: str | None = None,
         reference_time: str | None = None,

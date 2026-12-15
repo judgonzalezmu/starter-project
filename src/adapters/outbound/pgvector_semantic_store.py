@@ -95,30 +95,13 @@ class PgVectorIncidentSemanticStore:
         min_similarity: float = 0.45,
     ) -> list[SimilarIncidentMatch]:
         query_embedding = self._embeddings.embed_query(query_text)
-        filters: list[str] = [
-            "1 - (embedding <=> %s::vector) >= %s",
-        ]
-        params: list[Any] = [query_embedding, query_embedding, min_similarity]
-
-        if only_open:
-            placeholders = ", ".join("%s" for _ in _OPEN_STATUSES)
-            filters.append(f"status IN ({placeholders})")
-            params.extend(_OPEN_STATUSES)
-
-        if exclude_incident_id is not None:
-            filters.append("incident_id <> %s")
-            params.append(exclude_incident_id)
-
-        params.extend([query_embedding, limit])
-        where_clause = " AND ".join(filters)
-        sql = f"""
-            SELECT incident_id, title, component, status, raw_text,
-                   1 - (embedding <=> %s::vector) AS similarity_score
-            FROM incident_embeddings
-            WHERE {where_clause}
-            ORDER BY embedding <=> %s::vector
-            LIMIT %s
-        """
+        sql, params = _build_similarity_query(
+            query_embedding=query_embedding,
+            min_similarity=min_similarity,
+            limit=limit,
+            only_open=only_open,
+            exclude_incident_id=exclude_incident_id,
+        )
 
         with self._lock:
             try:
@@ -187,3 +170,93 @@ class PgVectorIncidentSemanticStore:
         except psycopg.Error:
             pass
         self._connection = None
+
+
+def _build_similarity_query(
+    *,
+    query_embedding: list[float],
+    min_similarity: float,
+    limit: int,
+    only_open: bool,
+    exclude_incident_id: str | None,
+) -> tuple[str, list[Any]]:
+    """Elige una consulta SQL estática parametrizada (sin f-strings / S608)."""
+    # Cuatro variantes fijas: open×exclude. Statuses abiertos = 3 literales bound.
+    if only_open and exclude_incident_id is not None:
+        sql = """
+            SELECT incident_id, title, component, status, raw_text,
+                   1 - (embedding <=> %s::vector) AS similarity_score
+            FROM incident_embeddings
+            WHERE 1 - (embedding <=> %s::vector) >= %s
+              AND status IN (%s, %s, %s)
+              AND incident_id <> %s
+            ORDER BY embedding <=> %s::vector
+            LIMIT %s
+        """
+        params: list[Any] = [
+            query_embedding,
+            query_embedding,
+            min_similarity,
+            *_OPEN_STATUSES,
+            exclude_incident_id,
+            query_embedding,
+            limit,
+        ]
+        return sql, params
+
+    if only_open:
+        sql = """
+            SELECT incident_id, title, component, status, raw_text,
+                   1 - (embedding <=> %s::vector) AS similarity_score
+            FROM incident_embeddings
+            WHERE 1 - (embedding <=> %s::vector) >= %s
+              AND status IN (%s, %s, %s)
+            ORDER BY embedding <=> %s::vector
+            LIMIT %s
+        """
+        params = [
+            query_embedding,
+            query_embedding,
+            min_similarity,
+            *_OPEN_STATUSES,
+            query_embedding,
+            limit,
+        ]
+        return sql, params
+
+    if exclude_incident_id is not None:
+        sql = """
+            SELECT incident_id, title, component, status, raw_text,
+                   1 - (embedding <=> %s::vector) AS similarity_score
+            FROM incident_embeddings
+            WHERE 1 - (embedding <=> %s::vector) >= %s
+              AND incident_id <> %s
+            ORDER BY embedding <=> %s::vector
+            LIMIT %s
+        """
+        params = [
+            query_embedding,
+            query_embedding,
+            min_similarity,
+            exclude_incident_id,
+            query_embedding,
+            limit,
+        ]
+        return sql, params
+
+    sql = """
+        SELECT incident_id, title, component, status, raw_text,
+               1 - (embedding <=> %s::vector) AS similarity_score
+        FROM incident_embeddings
+        WHERE 1 - (embedding <=> %s::vector) >= %s
+        ORDER BY embedding <=> %s::vector
+        LIMIT %s
+    """
+    params = [
+        query_embedding,
+        query_embedding,
+        min_similarity,
+        query_embedding,
+        limit,
+    ]
+    return sql, params

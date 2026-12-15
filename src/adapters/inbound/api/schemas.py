@@ -4,12 +4,16 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, Field
 
+_MAX_INCIDENT_ID_LEN = 64
+_MAX_TITLE_LEN = 200
+_MAX_RAW_TEXT_LEN = 4000
+
 
 class TriageRequest(BaseModel):
     """Cuerpo de `POST /api/v1/incidents/triage`."""
 
-    incident_id: str
-    raw_text: str
+    incident_id: str = Field(..., max_length=_MAX_INCIDENT_ID_LEN)
+    raw_text: str = Field(..., max_length=_MAX_RAW_TEXT_LEN)
 
 
 class TriageResponse(BaseModel):
@@ -55,9 +59,9 @@ class ActiveIncidentsSummaryResponse(BaseModel):
 class CreateIncidentRequest(BaseModel):
     """Cuerpo de `POST /api/v1/incidents`."""
 
-    title: str
-    raw_text: str
-    incident_id: str | None = None
+    title: str = Field(..., max_length=_MAX_TITLE_LEN)
+    raw_text: str = Field(..., max_length=_MAX_RAW_TEXT_LEN)
+    incident_id: str | None = Field(default=None, max_length=_MAX_INCIDENT_ID_LEN)
     created_at: str | None = None
     status: str | None = None
     resolved_at: str | None = None
