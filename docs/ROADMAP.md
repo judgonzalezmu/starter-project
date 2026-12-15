@@ -40,6 +40,12 @@ Disponer de una **suite reproducible** que compare cuantitativamente los clasifi
 
 **Resultado:** se puede medir y contrastar de forma repetible el rendimiento del triaje heurístico frente al agéntico (exactitud + calidad de justificación) sin depender de un servicio de evaluación externo.
 
+## H007 — Endurecimiento de Seguridad en Adaptadores y Quality Gates
+
+Ubicar la **defensa frente a los vectores V1–V4** en los **adaptadores** (inbound/outbound), acompañada de **quality gates** que verifiquen fronteras y cobertura, **sin comprometer la pureza del dominio**.
+
+**Resultado:** las mitigaciones de seguridad y las puertas de calidad refuerzan la periferia y la verificación continua, mientras el núcleo de negocio permanece libre de esas responsabilidades de infraestructura.
+
 ---
 
 ### Notas de alcance
